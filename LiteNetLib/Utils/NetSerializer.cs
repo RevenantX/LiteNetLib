@@ -69,7 +69,7 @@ namespace LiteNetLib.Utils
                     w.Put((ushort)0);
                     return Array.Empty<TProperty>();
                 }
-                w.Put((ushort)arr.Length);
+                w.Put(NetDataWriter.ToArrayLength(arr.Length, nameof(arr)));
                 return arr;
             }
 
@@ -95,7 +95,7 @@ namespace LiteNetLib.Utils
                     return null;
                 }
                 len = list.Count;
-                w.Put((ushort)len);
+                w.Put(NetDataWriter.ToArrayLength(len, nameof(list)));
                 return list;
             }
 
