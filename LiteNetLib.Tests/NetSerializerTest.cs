@@ -335,5 +335,22 @@ namespace LiteNetLib.Tests
             Assert.That(readPackage.SampleClassList, Is.EqualTo(_samplePacket.SampleClassList).AsCollection);
             Assert.That(readPackage.FastVectorList, Is.EqualTo(_samplePacket.FastVectorList).AsCollection);
         }
+
+        [Test]
+        public void TooLongArraysAndListsThrow()
+        {
+            var writer = new NetDataWriter();
+
+            _samplePacket.SomeVectors = new SomeVector2[ushort.MaxValue + 1];
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+            _samplePacket.SomeVectors = null;
+
+            _samplePacket.SampleClassArray = new SampleClass[ushort.MaxValue + 1];
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+            _samplePacket.SampleClassArray = null;
+
+            _samplePacket.VectorList = new List<SomeVector2>(new SomeVector2[ushort.MaxValue + 1]);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+        }
     }
 }

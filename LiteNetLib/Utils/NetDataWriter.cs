@@ -510,7 +510,7 @@ namespace LiteNetLib.Utils
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="length"/> exceeds <see cref="ushort.MaxValue"/>.</exception>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static ushort ToArrayLength(int length, string paramName)
+        internal static ushort ToArrayLength(int length, string paramName)
         {
             if (length > ushort.MaxValue)
                 ThrowArrayTooLong(length, paramName);
