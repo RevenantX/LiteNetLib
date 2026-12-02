@@ -796,6 +796,49 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void ManualMode_ConnectWhilePeersAreRemoved()
+        {
+            var server = new NetManager(new EventBasedNetListener()) { DisconnectTimeout = 1 };
+            Assert.That(server.StartInManualMode(DefaultPort), Is.True);
+            try
+            {
+                Exception connectError = null;
+                int maxPeerId = 0;
+                var connector = new Thread(() =>
+                {
+                    try
+                    {
+                        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; stopwatch.ElapsedMilliseconds < 1500; i++)
+                        {
+                            var peer = server.Connect(new IPEndPoint(IPAddress.Loopback, 20000 + i % 20000), DefaultAppKey);
+                            maxPeerId = Math.Max(maxPeerId, peer.Id);
+                            server.DisconnectPeerForce(peer);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        connectError = e;
+                    }
+                });
+                connector.Start();
+                while (connector.IsAlive)
+                    server.ManualUpdate(10);
+                for (int i = 0; i < 3; i++)
+                    server.ManualUpdate(10);
+
+                Assert.That(connectError, Is.Null);
+                Assert.That(server.FirstPeer, Is.Null);
+                for (int id = 0; id <= maxPeerId; id++)
+                    Assert.That(server.GetPeerById(id), Is.Null, $"peer {id} was left behind");
+            }
+            finally
+            {
+                server.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void SendRawDataToAll()
         {
             var clientCount = 10;

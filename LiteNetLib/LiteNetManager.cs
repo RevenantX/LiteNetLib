@@ -602,7 +602,7 @@ namespace LiteNetLib
             {
                 if (netPeer.ConnectionState == ConnectionState.Disconnected && netPeer.TimeSinceLastPacket > DisconnectTimeout)
                 {
-                    RemovePeer(netPeer, false);
+                    RemovePeer(netPeer, true);
                 }
                 else
                 {
