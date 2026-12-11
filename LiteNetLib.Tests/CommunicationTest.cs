@@ -721,9 +721,12 @@ namespace LiteNetLib.Tests
                 Assume.That(server.UseNativeSockets, Is.True, "native sockets are not supported here");
 
                 var client = ManagerStack.Client(1);
+                //allocates a new TestContext each call and would invalidate the test, cache here
+                var cancellationToken = TestContext.CurrentContext.CancellationToken;
                 client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
                 while (server.ConnectedPeersCount != 1 || client.ConnectedPeersCount != 1)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     Thread.Sleep(15);
                     server.PollEvents();
                     server.ManualUpdate(15);
@@ -745,6 +748,7 @@ namespace LiteNetLib.Tests
                         client.FirstPeer.Send(payload, DeliveryMethod.Unreliable);
                     while (received < packetCount)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         Thread.Sleep(1);
                         server.PollEvents();
                     }
