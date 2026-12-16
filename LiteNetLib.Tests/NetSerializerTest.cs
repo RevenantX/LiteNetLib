@@ -201,6 +201,14 @@ namespace LiteNetLib.Tests
             public int IgnoreMe { get; set; }
         }
 
+        private class NestedClassPacket
+        {
+            public SampleClass Nested { get; set; }
+            public SampleClass[] NestedArray { get; set; }
+            public List<SampleClass> NestedList { get; set; }
+            public int After { get; set; }
+        }
+
         private static bool AreSame(string s1, string s2)
         {
             if (string.IsNullOrEmpty(s1) && string.IsNullOrEmpty(s2))
@@ -351,6 +359,54 @@ namespace LiteNetLib.Tests
 
             _samplePacket.VectorList = new List<SomeVector2>(new SomeVector2[ushort.MaxValue + 1]);
             Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+        }
+
+        private NestedClassPacket WriteAndRead(NestedClassPacket packet)
+        {
+            var writer = new NetDataWriter();
+            _packetProcessor.Write(writer, packet);
+
+            var reader = new NetDataReader(writer);
+            NestedClassPacket readPackage = null;
+            _packetProcessor.SubscribeReusable<NestedClassPacket>(p => readPackage = p);
+            _packetProcessor.ReadAllPackets(reader);
+            return readPackage;
+        }
+
+        [Test, MaxTime(2000)]
+        public void NullNestedClassIsWrittenAsNewInstance()
+        {
+            var readPackage = WriteAndRead(new NestedClassPacket
+            {
+                Nested = null,
+                NestedArray = new[] { new SampleClass { Value = 3 } },
+                NestedList = new List<SampleClass> { new SampleClass { Value = 4 } },
+                After = 42
+            });
+
+            Assert.That(readPackage, Is.Not.Null);
+            Assert.That(readPackage.Nested, Is.EqualTo(new SampleClass()));
+            Assert.That(readPackage.NestedArray, Is.EqualTo(new[] { new SampleClass { Value = 3 } }).AsCollection);
+            Assert.That(readPackage.NestedList, Is.EqualTo(new[] { new SampleClass { Value = 4 } }).AsCollection);
+            Assert.That(readPackage.After, Is.EqualTo(42));
+        }
+
+        [Test, MaxTime(2000)]
+        public void NullNestedClassElementsAreWrittenAsNewInstances()
+        {
+            var readPackage = WriteAndRead(new NestedClassPacket
+            {
+                Nested = new SampleClass { Value = 2 },
+                NestedArray = new[] { null, new SampleClass { Value = 3 } },
+                NestedList = new List<SampleClass> { new SampleClass { Value = 4 }, null },
+                After = 42
+            });
+
+            Assert.That(readPackage, Is.Not.Null);
+            Assert.That(readPackage.Nested, Is.EqualTo(new SampleClass { Value = 2 }));
+            Assert.That(readPackage.NestedArray, Is.EqualTo(new[] { new SampleClass(), new SampleClass { Value = 3 } }).AsCollection);
+            Assert.That(readPackage.NestedList, Is.EqualTo(new[] { new SampleClass { Value = 4 }, new SampleClass() }).AsCollection);
+            Assert.That(readPackage.After, Is.EqualTo(42));
         }
     }
 }
