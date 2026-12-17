@@ -207,18 +207,17 @@ namespace LiteNetLib.Utils
 
         private sealed class FastCallStruct<TClass, TProperty> : FastCallSpecific<TClass, TProperty> where TProperty : struct, INetSerializable
         {
-            private TProperty _p;
-
             public override void Read(TClass inf, NetDataReader r)
             {
-                _p.Deserialize(r);
-                Setter(inf, _p);
+                var p = default(TProperty);
+                p.Deserialize(r);
+                Setter(inf, p);
             }
 
             public override void Write(TClass inf, NetDataWriter w)
             {
-                _p = Getter(inf);
-                _p.Serialize(w);
+                var p = Getter(inf);
+                p.Serialize(w);
             }
 
             public override void ReadList(TClass inf, NetDataReader r)

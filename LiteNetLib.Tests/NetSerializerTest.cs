@@ -201,6 +201,31 @@ namespace LiteNetLib.Tests
             public int IgnoreMe { get; set; }
         }
 
+        private struct OptionalValue : INetSerializable
+        {
+            public bool HasValue;
+            public int Value;
+
+            public void Serialize(NetDataWriter writer)
+            {
+                writer.Put(HasValue);
+                if (HasValue)
+                    writer.Put(Value);
+            }
+
+            public void Deserialize(NetDataReader reader)
+            {
+                HasValue = reader.GetBool();
+                if (HasValue)
+                    Value = reader.GetInt();
+            }
+        }
+
+        private class OptionalValuePacket
+        {
+            public OptionalValue Optional { get; set; }
+        }
+
         private class NestedClassPacket
         {
             public SampleClass Nested { get; set; }
@@ -407,6 +432,22 @@ namespace LiteNetLib.Tests
             Assert.That(readPackage.NestedArray, Is.EqualTo(new[] { new SampleClass(), new SampleClass { Value = 3 } }).AsCollection);
             Assert.That(readPackage.NestedList, Is.EqualTo(new[] { new SampleClass { Value = 4 }, new SampleClass() }).AsCollection);
             Assert.That(readPackage.After, Is.EqualTo(42));
+        }
+
+        [Test, MaxTime(2000)]
+        public void StructFieldIsReadIntoNewInstance()
+        {
+            _packetProcessor.RegisterNestedType<OptionalValue>();
+            var writer = new NetDataWriter();
+            _packetProcessor.Write(writer, new OptionalValuePacket { Optional = new OptionalValue { HasValue = true, Value = 42 } });
+            _packetProcessor.Write(writer, new OptionalValuePacket());
+
+            var reader = new NetDataReader(writer);
+            var readPackets = new List<OptionalValue>();
+            _packetProcessor.SubscribeReusable<OptionalValuePacket>(p => readPackets.Add(p.Optional));
+            _packetProcessor.ReadAllPackets(reader);
+
+            Assert.That(readPackets.Select(v => (v.HasValue, v.Value)), Is.EqualTo(new[] { (true, 42), (false, 0) }).AsCollection);
         }
     }
 }
