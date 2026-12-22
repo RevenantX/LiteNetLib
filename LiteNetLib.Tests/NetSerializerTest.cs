@@ -201,6 +201,39 @@ namespace LiteNetLib.Tests
             public int IgnoreMe { get; set; }
         }
 
+        private struct OptionalValue : INetSerializable
+        {
+            public bool HasValue;
+            public int Value;
+
+            public void Serialize(NetDataWriter writer)
+            {
+                writer.Put(HasValue);
+                if (HasValue)
+                    writer.Put(Value);
+            }
+
+            public void Deserialize(NetDataReader reader)
+            {
+                HasValue = reader.GetBool();
+                if (HasValue)
+                    Value = reader.GetInt();
+            }
+        }
+
+        private class OptionalValuePacket
+        {
+            public OptionalValue Optional { get; set; }
+        }
+
+        private class NestedClassPacket
+        {
+            public SampleClass Nested { get; set; }
+            public SampleClass[] NestedArray { get; set; }
+            public List<SampleClass> NestedList { get; set; }
+            public int After { get; set; }
+        }
+
         private static bool AreSame(string s1, string s2)
         {
             if (string.IsNullOrEmpty(s1) && string.IsNullOrEmpty(s2))
@@ -284,6 +317,137 @@ namespace LiteNetLib.Tests
 
             Assert.That(readPackage.SampleClassArray, Is.EqualTo(_samplePacket.SampleClassArray).AsCollection);
             Assert.That(readPackage.SampleClassList, Is.EqualTo(_samplePacket.SampleClassList).AsCollection);
+
+            //null list test
+            _samplePacket.SampleClassList = null;
+            _samplePacket.VectorList = null;
+
+            writer.Reset();
+            _packetProcessor.Write(writer, _samplePacket);
+            reader.SetSource(writer);
+            _packetProcessor.ReadAllPackets(reader);
+
+            Assert.That(readPackage.SampleClassList, Is.Empty);
+            Assert.That(readPackage.VectorList, Is.Empty);
+            Assert.That(readPackage.FastVectorList, Is.EqualTo(_samplePacket.FastVectorList).AsCollection);
+
+            //null last list test
+            _samplePacket.FastVectorList = null;
+
+            writer.Reset();
+            _packetProcessor.Write(writer, _samplePacket);
+            reader.SetSource(writer);
+            _packetProcessor.ReadAllPackets(reader);
+
+            Assert.That(readPackage.FastVectorList, Is.Empty);
+        }
+
+        [Test, MaxTime(2000)]
+        public void NullArraysAreWrittenAsEmpty()
+        {
+            _samplePacket.SomeIntArray = null;
+            _samplePacket.SomeVectors = null;
+            _samplePacket.SomeFastVectors = null;
+            _samplePacket.TestArray = null;
+            _samplePacket.SampleClassArray = null;
+
+            var writer = new NetDataWriter();
+            _packetProcessor.Write(writer, _samplePacket);
+
+            var reader = new NetDataReader(writer);
+            SamplePacket readPackage = null;
+            _packetProcessor.SubscribeReusable<SamplePacket>(packet => readPackage = packet);
+            _packetProcessor.ReadAllPackets(reader);
+
+            Assert.That(readPackage, Is.Not.Null);
+            Assert.That(readPackage.SomeIntArray, Is.Empty);
+            Assert.That(readPackage.SomeVectors, Is.Empty);
+            Assert.That(readPackage.SomeFastVectors, Is.Empty);
+            Assert.That(readPackage.TestArray, Is.Empty);
+            Assert.That(readPackage.SampleClassArray, Is.Empty);
+            Assert.That(readPackage.SampleClassList, Is.EqualTo(_samplePacket.SampleClassList).AsCollection);
+            Assert.That(readPackage.FastVectorList, Is.EqualTo(_samplePacket.FastVectorList).AsCollection);
+        }
+
+        [Test]
+        public void TooLongArraysAndListsThrow()
+        {
+            var writer = new NetDataWriter();
+
+            _samplePacket.SomeVectors = new SomeVector2[ushort.MaxValue + 1];
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+            _samplePacket.SomeVectors = null;
+
+            _samplePacket.SampleClassArray = new SampleClass[ushort.MaxValue + 1];
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+            _samplePacket.SampleClassArray = null;
+
+            _samplePacket.VectorList = new List<SomeVector2>(new SomeVector2[ushort.MaxValue + 1]);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _packetProcessor.Write(writer, _samplePacket));
+        }
+
+        private NestedClassPacket WriteAndRead(NestedClassPacket packet)
+        {
+            var writer = new NetDataWriter();
+            _packetProcessor.Write(writer, packet);
+
+            var reader = new NetDataReader(writer);
+            NestedClassPacket readPackage = null;
+            _packetProcessor.SubscribeReusable<NestedClassPacket>(p => readPackage = p);
+            _packetProcessor.ReadAllPackets(reader);
+            return readPackage;
+        }
+
+        [Test, MaxTime(2000)]
+        public void NullNestedClassIsWrittenAsNewInstance()
+        {
+            var readPackage = WriteAndRead(new NestedClassPacket
+            {
+                Nested = null,
+                NestedArray = new[] { new SampleClass { Value = 3 } },
+                NestedList = new List<SampleClass> { new SampleClass { Value = 4 } },
+                After = 42
+            });
+
+            Assert.That(readPackage, Is.Not.Null);
+            Assert.That(readPackage.Nested, Is.EqualTo(new SampleClass()));
+            Assert.That(readPackage.NestedArray, Is.EqualTo(new[] { new SampleClass { Value = 3 } }).AsCollection);
+            Assert.That(readPackage.NestedList, Is.EqualTo(new[] { new SampleClass { Value = 4 } }).AsCollection);
+            Assert.That(readPackage.After, Is.EqualTo(42));
+        }
+
+        [Test, MaxTime(2000)]
+        public void NullNestedClassElementsAreWrittenAsNewInstances()
+        {
+            var readPackage = WriteAndRead(new NestedClassPacket
+            {
+                Nested = new SampleClass { Value = 2 },
+                NestedArray = new[] { null, new SampleClass { Value = 3 } },
+                NestedList = new List<SampleClass> { new SampleClass { Value = 4 }, null },
+                After = 42
+            });
+
+            Assert.That(readPackage, Is.Not.Null);
+            Assert.That(readPackage.Nested, Is.EqualTo(new SampleClass { Value = 2 }));
+            Assert.That(readPackage.NestedArray, Is.EqualTo(new[] { new SampleClass(), new SampleClass { Value = 3 } }).AsCollection);
+            Assert.That(readPackage.NestedList, Is.EqualTo(new[] { new SampleClass { Value = 4 }, new SampleClass() }).AsCollection);
+            Assert.That(readPackage.After, Is.EqualTo(42));
+        }
+
+        [Test, MaxTime(2000)]
+        public void StructFieldIsReadIntoNewInstance()
+        {
+            _packetProcessor.RegisterNestedType<OptionalValue>();
+            var writer = new NetDataWriter();
+            _packetProcessor.Write(writer, new OptionalValuePacket { Optional = new OptionalValue { HasValue = true, Value = 42 } });
+            _packetProcessor.Write(writer, new OptionalValuePacket());
+
+            var reader = new NetDataReader(writer);
+            var readPackets = new List<OptionalValue>();
+            _packetProcessor.SubscribeReusable<OptionalValuePacket>(p => readPackets.Add(p.Optional));
+            _packetProcessor.ReadAllPackets(reader);
+
+            Assert.That(readPackets.Select(v => (v.HasValue, v.Value)), Is.EqualTo(new[] { (true, 42), (false, 0) }).AsCollection);
         }
     }
 }

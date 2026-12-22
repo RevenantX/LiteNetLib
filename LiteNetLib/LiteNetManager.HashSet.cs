@@ -68,6 +68,9 @@ namespace LiteNetLib
         protected readonly ReaderWriterLockSlim _peersLock = new ReaderWriterLockSlim(LockRecursionPolicy.NoRecursion);
         protected volatile LiteNetPeer _headPeer;
 
+        //the native receive thread looks peers up by IPEndPoint, the managed and manual receive by SocketAddress
+        internal bool PeersHashedByEndPoint => UseNativeSockets && !_manualMode;
+
         private void ClearPeerSet()
         {
             _peersLock.EnterWriteLock();
@@ -218,7 +221,7 @@ namespace LiteNetLib
             {
 #if NET8_0_OR_GREATER
                 //can be NetPeer or IPEndPoint
-                int hashCode = (UseNativeSockets ? endPoint.GetHashCode() : endPoint.Serialize().GetHashCode()) & Lower31BitMask;
+                int hashCode = (PeersHashedByEndPoint ? endPoint.GetHashCode() : endPoint.Serialize().GetHashCode()) & Lower31BitMask;
 #else
                 int hashCode = endPoint.GetHashCode() & Lower31BitMask;
 #endif

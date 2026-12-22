@@ -602,7 +602,7 @@ namespace LiteNetLib
             {
                 if (netPeer.ConnectionState == ConnectionState.Disconnected && netPeer.TimeSinceLastPacket > DisconnectTimeout)
                 {
-                    RemovePeer(netPeer, false);
+                    RemovePeer(netPeer, true);
                 }
                 else
                 {
@@ -665,6 +665,7 @@ namespace LiteNetLib
                 {
                     netPeer = CreateIncomingPeer(request, GetNextPeerId());
                     AddPeer(netPeer);
+                    netPeer.SendConnectAccept();
                     CreateEvent(NetEvent.EType.Connect, netPeer);
                     NetDebug.Write(NetLogLevel.Trace, $"[NM] Received peer connection Id: {netPeer.ConnectTime}, EP: {netPeer}");
                 }

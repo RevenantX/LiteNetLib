@@ -246,7 +246,7 @@ namespace LiteNetLib
             _cachedSocketAddr;
 
         public override int GetHashCode() =>
-            //uses SocketAddress hash in NET8 and IPEndPoint hash for NativeSockets and previous NET versions
+            //uses SocketAddress hash in NET8 and IPEndPoint hash for the native receive thread and previous NET versions
             _cachedHashCode;
 
         //incoming connection constructor
@@ -264,7 +264,7 @@ namespace LiteNetLib
                     NativeAddress[i] = _cachedSocketAddr[i];
             }
 #if NET8_0_OR_GREATER
-            _cachedHashCode = NetManager.UseNativeSockets ? base.GetHashCode() : _cachedSocketAddr.GetHashCode();
+            _cachedHashCode = NetManager.PeersHashedByEndPoint ? base.GetHashCode() : _cachedSocketAddr.GetHashCode();
 #else
             _cachedHashCode = base.GetHashCode();
 #endif
@@ -305,7 +305,7 @@ namespace LiteNetLib
                     NativeAddress[i] = _cachedSocketAddr[i];
             }
 #if NET8_0_OR_GREATER
-            _cachedHashCode = NetManager.UseNativeSockets ? base.GetHashCode() : _cachedSocketAddr.GetHashCode();
+            _cachedHashCode = NetManager.PeersHashedByEndPoint ? base.GetHashCode() : _cachedSocketAddr.GetHashCode();
 #else
             _cachedHashCode = base.GetHashCode();
 #endif
@@ -439,11 +439,11 @@ namespace LiteNetLib
             //Make Connected
             _connectionState = ConnectionState.Connected;
 
-            //Send
-            NetManager.SendRaw(_connectAcceptPacket, this);
-
             NetDebug.Write(NetLogLevel.Trace, $"[CC] ConnectId: {_connectTime}");
         }
+
+        internal void SendConnectAccept() =>
+            NetManager.SendRaw(_connectAcceptPacket, this);
 
         //Reject
         internal void Reject(NetConnectRequestPacket requestData, ReadOnlySpan<byte> data)
@@ -1029,7 +1029,7 @@ namespace LiteNetLib
                     if (connRequest.ConnectionTime == _connectTime)
                     {
                         //just reply accept
-                        NetManager.SendRaw(_connectAcceptPacket, this);
+                        SendConnectAccept();
                     }
                     //New connect request
                     else if (connRequest.ConnectionTime > _connectTime)
@@ -1192,6 +1192,7 @@ namespace LiteNetLib
             const int sizeTreshold = 20;
             if (mergedPacketSize + sizeTreshold >= _mtu)
             {
+                SendMerged();
                 NetDebug.Write(NetLogLevel.Trace, "[P]SendingPacket: " + packet.Property);
                 int bytesSent = NetManager.SendRaw(packet, this);
 

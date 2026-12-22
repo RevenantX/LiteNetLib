@@ -64,7 +64,12 @@ namespace LiteNetLib.Utils
             protected TProperty[] WriteArrayHelper(TClass inf, NetDataWriter w)
             {
                 var arr = GetterArr(inf);
-                w.Put((ushort)arr.Length);
+                if (arr == null)
+                {
+                    w.Put((ushort)0);
+                    return Array.Empty<TProperty>();
+                }
+                w.Put(NetDataWriter.ToArrayLength(arr.Length, nameof(arr)));
                 return arr;
             }
 
@@ -86,11 +91,11 @@ namespace LiteNetLib.Utils
                 if (list == null)
                 {
                     len = 0;
-                    w.Put(0);
+                    w.Put((ushort)0);
                     return null;
                 }
                 len = list.Count;
-                w.Put((ushort)len);
+                w.Put(NetDataWriter.ToArrayLength(len, nameof(list)));
                 return list;
             }
 
@@ -202,18 +207,17 @@ namespace LiteNetLib.Utils
 
         private sealed class FastCallStruct<TClass, TProperty> : FastCallSpecific<TClass, TProperty> where TProperty : struct, INetSerializable
         {
-            private TProperty _p;
-
             public override void Read(TClass inf, NetDataReader r)
             {
-                _p.Deserialize(r);
-                Setter(inf, _p);
+                var p = default(TProperty);
+                p.Deserialize(r);
+                Setter(inf, p);
             }
 
             public override void Write(TClass inf, NetDataWriter w)
             {
-                _p = Getter(inf);
-                _p.Serialize(w);
+                var p = Getter(inf);
+                p.Serialize(w);
             }
 
             public override void ReadList(TClass inf, NetDataReader r)
@@ -271,9 +275,12 @@ namespace LiteNetLib.Utils
 
             public override void Write(TClass inf, NetDataWriter w)
             {
-                var p = Getter(inf);
-                p?.Serialize(w);
+                ValueOrNew(Getter(inf)).Serialize(w);
             }
+
+            // Read always constructs an instance and reads it, so a null value is
+            // written as a new instance to keep the members after it aligned.
+            private TProperty ValueOrNew(TProperty value) => value ?? _constructor();
 
             public override void ReadList(TClass inf, NetDataReader r)
             {
@@ -300,7 +307,7 @@ namespace LiteNetLib.Utils
             {
                 var list = WriteListHelper(inf, w, out int len);
                 for (int i = 0; i < len; i++)
-                    list[i].Serialize(w);
+                    ValueOrNew(list[i]).Serialize(w);
             }
 
             public override void ReadArray(TClass inf, NetDataReader r)
@@ -319,7 +326,7 @@ namespace LiteNetLib.Utils
                 var arr = WriteArrayHelper(inf, w);
                 int len = arr.Length;
                 for (int i = 0; i < len; i++)
-                    arr[i].Serialize(w);
+                    ValueOrNew(arr[i]).Serialize(w);
             }
         }
 

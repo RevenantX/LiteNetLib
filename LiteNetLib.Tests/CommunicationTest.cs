@@ -702,6 +702,65 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void ManualMode_NativeSocketsFindPeerBySocketAddress()
+        {
+            const int packetCount = 100;
+            int received = 0;
+            var serverListener = new EventBasedNetListener();
+            var server = new NetManager(serverListener, new Crc32cLayer()) { UseNativeSockets = true };
+            serverListener.ConnectionRequestEvent += request => request.AcceptIfKey(DefaultAppKey);
+            serverListener.NetworkReceiveEvent += (_, reader, _, _) =>
+            {
+                received++;
+                reader.Recycle();
+            };
+
+            Assert.That(server.StartInManualMode(DefaultPort), Is.True);
+            try
+            {
+                Assume.That(server.UseNativeSockets, Is.True, "native sockets are not supported here");
+
+                var client = ManagerStack.Client(1);
+                //allocates a new TestContext each call and would invalidate the test, cache here
+                var cancellationToken = TestContext.CurrentContext.CancellationToken;
+                client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+                while (server.ConnectedPeersCount != 1 || client.ConnectedPeersCount != 1)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Thread.Sleep(15);
+                    server.PollEvents();
+                    server.ManualUpdate(15);
+                }
+
+                var payload = new byte[900];
+                ReceiveFromClient();
+                long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+                ReceiveFromClient();
+                long allocatedPerPacket = (GC.GetAllocatedBytesForCurrentThread() - allocatedBefore) / packetCount;
+
+                //an IPEndPoint and its IPAddress per datagram are more than this
+                Assert.That(allocatedPerPacket, Is.LessThan(64));
+
+                void ReceiveFromClient()
+                {
+                    received = 0;
+                    for (int i = 0; i < packetCount; i++)
+                        client.FirstPeer.Send(payload, DeliveryMethod.Unreliable);
+                    while (received < packetCount)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        Thread.Sleep(1);
+                        server.PollEvents();
+                    }
+                }
+            }
+            finally
+            {
+                server.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void ManualMode_EmptyDatagramDoesNotStallQueue()
         {
             const string payload = "manual-empty-datagram";
@@ -788,6 +847,49 @@ namespace LiteNetLib.Tests
                 }
 
                 Assert.That(received, Is.True);
+            }
+            finally
+            {
+                server.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
+        public void ManualMode_ConnectWhilePeersAreRemoved()
+        {
+            var server = new NetManager(new EventBasedNetListener()) { DisconnectTimeout = 1 };
+            Assert.That(server.StartInManualMode(DefaultPort), Is.True);
+            try
+            {
+                Exception connectError = null;
+                int maxPeerId = 0;
+                var connector = new Thread(() =>
+                {
+                    try
+                    {
+                        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 0; stopwatch.ElapsedMilliseconds < 1500; i++)
+                        {
+                            var peer = server.Connect(new IPEndPoint(IPAddress.Loopback, 20000 + i % 20000), DefaultAppKey);
+                            maxPeerId = Math.Max(maxPeerId, peer.Id);
+                            server.DisconnectPeerForce(peer);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        connectError = e;
+                    }
+                });
+                connector.Start();
+                while (connector.IsAlive)
+                    server.ManualUpdate(10);
+                for (int i = 0; i < 3; i++)
+                    server.ManualUpdate(10);
+
+                Assert.That(connectError, Is.Null);
+                Assert.That(server.FirstPeer, Is.Null);
+                for (int id = 0; id <= maxPeerId; id++)
+                    Assert.That(server.GetPeerById(id), Is.Null, $"peer {id} was left behind");
             }
             finally
             {

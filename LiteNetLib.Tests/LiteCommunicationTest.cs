@@ -38,6 +38,113 @@ namespace LiteNetLib.Tests
 
         public LiteNetManagerStack ManagerStack { get; set; }
 
+        private sealed class AcceptRegistrationLayer : PacketLayerBase
+        {
+            private const byte ConnectAcceptProperty = 7;
+            private readonly bool _dropFirstAccept;
+            private int _acceptCount;
+            private int _unregisteredAcceptCount;
+
+            public LiteNetManager Manager { get; set; }
+            public int AcceptCount => Volatile.Read(ref _acceptCount);
+            public int UnregisteredAcceptCount => Volatile.Read(ref _unregisteredAcceptCount);
+
+            public AcceptRegistrationLayer(bool dropFirstAccept) : base(0) =>
+                _dropFirstAccept = dropFirstAccept;
+
+            public override void ProcessInboundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int length) { }
+
+            public override void ProcessOutBoundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int offset, ref int length)
+            {
+                if (length == 0 || (data[offset] & 0x1F) != ConnectAcceptProperty)
+                    return;
+
+                if (endPoint is not LiteNetPeer peer || Manager.GetPeerById(peer.Id) != peer)
+                    Interlocked.Increment(ref _unregisteredAcceptCount);
+                if (Interlocked.Increment(ref _acceptCount) == 1 && _dropFirstAccept)
+                    length = 0;
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [CancelAfter(TestTimeout)]
+        public void ConnectAcceptIsSentAfterPeerRegistration(bool useNetManager, bool dropFirstAccept)
+        {
+            var layer = new AcceptRegistrationLayer(dropFirstAccept);
+            LiteNetManager server;
+            if (useNetManager)
+            {
+                var listener = new EventBasedNetListener();
+                listener.ConnectionRequestEvent += request => request.Accept();
+                server = new NetManager(listener, layer);
+            }
+            else
+            {
+                var listener = new EventBasedLiteNetListener();
+                listener.ConnectionRequestEvent += request => request.Accept();
+                server = new LiteNetManager(listener, layer);
+            }
+            layer.Manager = server;
+            var client = new LiteNetManager(new EventBasedLiteNetListener()) { ReconnectDelay = 25 };
+            try
+            {
+                Assert.That(server.Start(0), Is.True);
+                Assert.That(client.Start(), Is.True);
+                client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+
+                for (int i = 0; i < 200 && (server.ConnectedPeersCount != 1 || client.ConnectedPeersCount != 1); i++)
+                {
+                    server.PollEvents();
+                    Thread.Sleep(15);
+                }
+
+                Assert.That(server.ConnectedPeersCount, Is.EqualTo(1));
+                Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
+                Assert.That(layer.AcceptCount, Is.GreaterThanOrEqualTo(dropFirstAccept ? 2 : 1));
+                Assert.That(layer.UnregisteredAcceptCount, Is.Zero);
+            }
+            finally
+            {
+                client.Stop();
+                server.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
+        public void SendImmediatelyAfterConnect()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            byte[] expected = [1, 2, 3];
+            byte[] received = null;
+            DisconnectInfo? disconnectInfo = null;
+
+            ManagerStack.ServerListener(1).NetworkReceiveEvent += (_, reader, _) =>
+                received = reader.GetRemainingBytes();
+            ManagerStack.ClientListener(1).PeerConnectedEvent += peer =>
+            {
+                peer.Send(expected, DeliveryMethod.ReliableOrdered);
+                client.TriggerUpdate();
+            };
+            ManagerStack.ClientListener(1).PeerDisconnectedEvent += (_, info) => disconnectInfo = info;
+
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+            for (int i = 0; i < 200 && received == null && !disconnectInfo.HasValue; i++)
+            {
+                server.PollEvents();
+                client.PollEvents();
+                Thread.Sleep(15);
+            }
+
+            Assert.That(disconnectInfo, Is.Null);
+            Assert.That(received, Is.EqualTo(expected));
+            Assert.That(server.ConnectedPeersCount, Is.EqualTo(1));
+            Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
+        }
+
         [Test, CancelAfter(TestTimeout)]
         public void ConnectionByIpV4()
         {
