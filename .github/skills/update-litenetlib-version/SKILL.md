@@ -30,13 +30,17 @@ Use this workflow when asked to update or release a LiteNetLib version. The user
 
 ## Build the NuGet package
 
-As the final step, build the merged project in Release mode and pack it using the same commands as the repository's NuGet workflow:
+Build the merged project in Release mode and pack it using the same commands as the repository's NuGet workflow:
 
 ```sh
 dotnet build LiteNetLib/LiteNetLib.csproj --configuration Release
 dotnet pack LiteNetLib/LiteNetLib.csproj --configuration Release --no-build --output ./nupkgs
 ```
 
-Verify that both commands succeed and that `nupkgs/` contains the package for the target version. Report the package path, both commit IDs, and the final branch. Report any build or packaging failure instead of claiming success.
+Verify that both commands succeed and that `nupkgs/` contains the package for the target version. Report any build or packaging failure instead of claiming success.
+
+## Return to master
+
+As the final step, ensure the worktree is clean and switch back to `master`. If switching would affect unrelated changes, stop and ask the user instead of stashing or discarding them. Report the package path, both commit IDs, and the final branch.
 
 Do not create a tag or GitHub release, publish packages, or push branches unless the user explicitly requests it.
