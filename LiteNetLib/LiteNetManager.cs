@@ -665,6 +665,7 @@ namespace LiteNetLib
                 {
                     netPeer = CreateIncomingPeer(request, GetNextPeerId());
                     AddPeer(netPeer);
+                    netPeer.SendConnectAccept();
                     CreateEvent(NetEvent.EType.Connect, netPeer);
                     NetDebug.Write(NetLogLevel.Trace, $"[NM] Received peer connection Id: {netPeer.ConnectTime}, EP: {netPeer}");
                 }
