@@ -77,10 +77,11 @@ namespace LiteNetLib
                 case SocketError.NotConnected:
                     NotConnected = true;
                     return true;
-                case SocketError.Interrupted:
                 case SocketError.NotSocket:
                 case SocketError.OperationAborted:
                     return true;
+                //a signal interrupted a blocking native call (EINTR), the socket is still usable
+                case SocketError.Interrupted:
                 case SocketError.ConnectionReset:
                 case SocketError.MessageSize:
                 case SocketError.TimedOut:
