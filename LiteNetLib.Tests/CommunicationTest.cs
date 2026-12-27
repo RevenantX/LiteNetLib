@@ -702,6 +702,37 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void NtpRequestIsResentOncePerSecond()
+        {
+            using var ntpServer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            var client = new NetManager(new EventBasedNetListener());
+            Assert.That(client.StartInManualMode(0), Is.True);
+            try
+            {
+                client.CreateNtpRequest((IPEndPoint)ntpServer.Client.LocalEndPoint);
+
+                //1.5 seconds without a response: the first request and one resend
+                for (int i = 0; i < 100; i++)
+                    client.ManualUpdate(15);
+                Thread.Sleep(100);
+
+                int requests = 0;
+                IPEndPoint sender = null;
+                while (ntpServer.Available > 0)
+                {
+                    ntpServer.Receive(ref sender);
+                    requests++;
+                }
+
+                Assert.That(requests, Is.EqualTo(2));
+            }
+            finally
+            {
+                client.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void ManualMode_NativeSocketsFindPeerBySocketAddress()
         {
             const int packetCount = 100;
