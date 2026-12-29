@@ -47,7 +47,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="LiteNetLib.Tests" />
     <None Include="..\LNL.png">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
