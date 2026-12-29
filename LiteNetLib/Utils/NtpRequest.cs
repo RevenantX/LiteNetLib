@@ -51,6 +51,7 @@ namespace LiteNetLib.Utils
             {
                 return false;
             }
+            _resendTime = 0;
             var packet = new NtpPacket();
             try
             {
