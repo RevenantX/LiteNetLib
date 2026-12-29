@@ -226,7 +226,8 @@ namespace LiteNetLib
 
         internal override void ProcessChanneled(NetPacket packet)
         {
-            if (packet.ChannelId >= _channels.Length)
+            // Peers created to reject a connection have no channel table.
+            if (_channels == null || packet.ChannelId >= _channels.Length)
             {
                 NetManager.PoolRecycle(packet);
                 return;
