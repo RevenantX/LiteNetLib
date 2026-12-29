@@ -369,6 +369,27 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void ConnectAfterRestartWithPendingRequest()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            //request is received, but server is restarted before PollEvents
+            Thread.Sleep(200);
+            server.Stop();
+            Assert.That(server.Start(DefaultPort), Is.True);
+
+            for (int i = 0; i < 100 && client.ConnectedPeersCount != 1; i++)
+            {
+                Thread.Sleep(15);
+                server.PollEvents();
+            }
+
+            Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void P2PConnectWithSpan()
         {
             var client1 = ManagerStack.Client(1);

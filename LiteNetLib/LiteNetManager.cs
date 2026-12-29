@@ -1518,6 +1518,10 @@ namespace LiteNetLib
             _peerIds = new ConcurrentQueue<int>();
             _lastPeerId = 0;
 
+            //their events are dropped below, so nobody will answer them
+            lock (_requestsDict)
+                _requestsDict.Clear();
+
 #if DEBUG || SIMULATE_NETWORK
             lock (_pingSimulationList)
                 _pingSimulationList.Clear();
