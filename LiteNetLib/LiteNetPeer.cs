@@ -1089,14 +1089,15 @@ namespace LiteNetLib
             {
                 case PacketProperty.Merged:
                     int pos = NetConstants.HeaderSize;
-                    while (pos < packet.Size)
+                    while (packet.Size - pos >= sizeof(ushort))
                     {
                         ushort size = BitConverter.ToUInt16(packet.RawData, pos);
-                        if (size == 0)
+                        pos += sizeof(ushort);
+                        if (size == 0 || size > packet.Size - pos)
                             break;
 
-                        pos += 2;
-                        if (packet.Size - pos < size)
+                        // SendMerged produces a flat batch. Reject nesting before renting a buffer.
+                        if (packet.GetPropertyAt(pos) == PacketProperty.Merged)
                             break;
 
                         NetPacket mergedPacket = NetManager.PoolGetPacket(size);
@@ -1104,7 +1105,10 @@ namespace LiteNetLib
                         mergedPacket.Size = size;
 
                         if (!mergedPacket.Verify())
+                        {
+                            NetManager.PoolRecycle(mergedPacket);
                             break;
+                        }
 
                         pos += size;
                         ProcessPacket(mergedPacket);
