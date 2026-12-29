@@ -344,16 +344,22 @@ namespace LiteNetLib
             if (IsRunning && NotConnected == false)
                 return false;
 
-            NotConnected = false;
-            _manualMode = manualMode;
             UseNativeSockets = UseNativeSockets && NativeSocket.IsSupported;
-            _udpSocketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            if (!BindSocket(_udpSocketv4, new IPEndPoint(addressIPv4, port)))
+            var socketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            if (!BindSocket(socketv4, new IPEndPoint(addressIPv4, port)))
             {
-                _udpSocketv4.Close();
-                _udpSocketv4 = null;
+                socketv4.Close();
                 return false;
             }
+
+            var oldSocketv4 = _udpSocketv4;
+            var oldSocketv6 = _udpSocketv6;
+            _udpSocketv4 = socketv4;
+            _udpSocketv6 = null;
+            oldSocketv4?.Close();
+            oldSocketv6?.Close();
+            NotConnected = false;
+            _manualMode = manualMode;
 
             LocalPort = ((IPEndPoint)_udpSocketv4.LocalEndPoint).Port;
 
@@ -441,7 +447,7 @@ namespace LiteNetLib
             }
             if (ep.AddressFamily == AddressFamily.InterNetwork)
             {
-                Ttl = NetConstants.SocketTTL;
+                socket.Ttl = NetConstants.SocketTTL;
 
                 try { socket.EnableBroadcast = true; }
                 catch (SocketException e)

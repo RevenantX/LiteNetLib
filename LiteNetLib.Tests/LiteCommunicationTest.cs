@@ -391,6 +391,34 @@ namespace LiteNetLib.Tests
             Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
         }
 
+        [Test]
+        public void FailedRecoveryBindKeepsManagerRunningAndAllowsRetry()
+        {
+            var manager = new LiteNetManager(new EventBasedLiteNetListener());
+            using var occupiedSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            occupiedSocket.Bind(new IPEndPoint(IPAddress.Any, 0));
+            Assert.That(manager.StartInManualMode(0), Is.True);
+
+            var logger = NetDebug.Logger;
+            NetDebug.Logger = null;
+            try
+            {
+                typeof(LiteNetManager)
+                    .GetField("NotConnected", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(manager, true);
+
+                var occupiedPort = ((IPEndPoint)occupiedSocket.LocalEndPoint).Port;
+                Assert.That(manager.Start(IPAddress.Any, IPAddress.IPv6Any, occupiedPort, true), Is.False);
+                Assert.That(manager.IsRunning, Is.True);
+                Assert.That(manager.StartInManualMode(0), Is.True);
+            }
+            finally
+            {
+                manager.Stop();
+                NetDebug.Logger = logger;
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         [CancelAfter(TestTimeout)]
@@ -418,8 +446,10 @@ namespace LiteNetLib.Tests
                 Assert.That(server.Start(0), Is.True);
                 Assert.That(client.Start(), Is.True);
                 client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                var cancellationToken = TestContext.CurrentContext.CancellationToken;
                 while (receivedBytes == -1)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     Thread.Sleep(15);
                     server.PollEvents();
                     client.PollEvents();
