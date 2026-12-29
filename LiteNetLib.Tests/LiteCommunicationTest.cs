@@ -324,6 +324,31 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void EmptyReliableMessageDoesNotLoseOthers()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            var receivedSizes = new List<int>();
+            ManagerStack.ServerListener(1).NetworkReceiveEvent += (_, reader, _) => receivedSizes.Add(reader.AvailableBytes);
+            ManagerStack.ClientListener(1).PeerConnectedEvent += peer =>
+            {
+                peer.Send(new byte[1], DeliveryMethod.ReliableOrdered);
+                peer.Send(new byte[0], DeliveryMethod.ReliableOrdered);
+                peer.Send(new byte[2], DeliveryMethod.ReliableOrdered);
+            };
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            for (int i = 0; i < 60 && receivedSizes.Count < 3; i++)
+            {
+                Thread.Sleep(15);
+                server.PollEvents();
+                client.PollEvents();
+            }
+
+            Assert.That(receivedSizes, Is.EqualTo(new[] { 1, 0, 2 }));
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void P2PConnectWithSpan()
         {
             var client1 = ManagerStack.Client(1);
