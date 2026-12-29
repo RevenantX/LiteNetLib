@@ -358,8 +358,10 @@ namespace LiteNetLib.Tests
             ManagerStack.ClientListener(1).PeerConnectedEvent += peer => peer.Send(new byte[1], DeliveryMethod.Sequenced);
             client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
 
+            var cancellationToken = TestContext.CurrentContext.CancellationToken;
             while (receivedMethod == null)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Thread.Sleep(15);
                 server.PollEvents();
                 client.PollEvents();
