@@ -52,10 +52,15 @@ namespace LiteNetLib
             }
             internal set
             {
-#if !UNITY_SWITCH
-                _udpSocketv4.Ttl = value;
-#endif
+                SetTTLForSocket(_udpSocketv4, value);
             }
+        }
+
+        private static void SetTTLForSocket(Socket socket, short value)
+        {
+#if !UNITY_SWITCH
+                socket.Ttl = value;
+#endif
         }
 
         static LiteNetManager()
@@ -447,7 +452,7 @@ namespace LiteNetLib
             }
             if (ep.AddressFamily == AddressFamily.InterNetwork)
             {
-                Ttl = NetConstants.SocketTTL;
+                SetTTLForSocket(socket, NetConstants.SocketTTL);
 
                 try { socket.EnableBroadcast = true; }
                 catch (SocketException e)
