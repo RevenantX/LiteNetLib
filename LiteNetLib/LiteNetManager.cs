@@ -640,9 +640,15 @@ namespace LiteNetLib
                     shutdownPacket.ConnectionNumber = request.InternalPacket.ConnectionNumber;
                     FastBitConverter.GetBytes(shutdownPacket.RawData, 1, request.InternalPacket.ConnectionTime);
                     if (shutdownPacket.Size >= NetConstants.PossibleMtu[0])
+                    {
+                        //Drop additional data
+                        shutdownPacket.Size = NetPacket.GetHeaderSize(PacketProperty.Disconnect);
                         NetDebug.WriteError("[Peer] Disconnect additional data size more than MTU!");
+                    }
                     else
+                    {
                         rejectData.CopyTo(shutdownPacket.RawData.AsSpan(9));
+                    }
                     SendRawAndRecycle(shutdownPacket, request.RemoteEndPoint);
                 }
                 lock (_requestsDict)
@@ -1517,6 +1523,10 @@ namespace LiteNetLib
             ClearPeerSet();
             _peerIds = new ConcurrentQueue<int>();
             _lastPeerId = 0;
+
+            //their events are dropped below, so nobody will answer them
+            lock (_requestsDict)
+                _requestsDict.Clear();
 
 #if DEBUG || SIMULATE_NETWORK
             lock (_pingSimulationList)

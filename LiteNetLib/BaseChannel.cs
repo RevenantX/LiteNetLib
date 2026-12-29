@@ -54,17 +54,16 @@ namespace LiteNetLib
         }
 
         /// <summary>
-        /// Attempts to send packets from the queue. If the queue becomes empty or throttled, 
-        /// it resets the update flag.
+        /// Attempts to send packets from the queue and resets the update flag if nothing is left to send.
         /// </summary>
-        /// <returns><see langword="true"/> if there are still packets remaining to be sent in future updates.</returns>
+        /// <returns><see langword="true"/> if there are still packets to send and the caller must add this channel to the send queue.</returns>
         public bool SendAndCheckQueue()
         {
-            bool hasPacketsToSend = SendNextPackets();
-            if (!hasPacketsToSend)
-                Interlocked.Exchange(ref _isAddedToPeerChannelSendQueue, 0);
+            //reset before sending, so a packet added after the last check of the queue adds this channel again
+            Interlocked.Exchange(ref _isAddedToPeerChannelSendQueue, 0);
 
-            return hasPacketsToSend;
+            //false also when the channel was added again meanwhile
+            return SendNextPackets() && Interlocked.CompareExchange(ref _isAddedToPeerChannelSendQueue, 1, 0) == 0;
         }
 
         /// <summary>

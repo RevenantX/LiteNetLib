@@ -324,6 +324,118 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void EmptyReliableMessageDoesNotLoseOthers()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            var receivedSizes = new List<int>();
+            ManagerStack.ServerListener(1).NetworkReceiveEvent += (_, reader, _) => receivedSizes.Add(reader.AvailableBytes);
+            ManagerStack.ClientListener(1).PeerConnectedEvent += peer =>
+            {
+                peer.Send(new byte[1], DeliveryMethod.ReliableOrdered);
+                peer.Send(new byte[0], DeliveryMethod.ReliableOrdered);
+                peer.Send(new byte[2], DeliveryMethod.ReliableOrdered);
+            };
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            for (int i = 0; i < 60 && receivedSizes.Count < 3; i++)
+            {
+                Thread.Sleep(15);
+                server.PollEvents();
+                client.PollEvents();
+            }
+
+            Assert.That(receivedSizes, Is.EqualTo(new[] { 1, 0, 2 }));
+        }
+
+        [Test, CancelAfter(TestTimeout)]
+        public void SequencedIsReceivedAsSequenced()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            DeliveryMethod? receivedMethod = null;
+            ManagerStack.ServerListener(1).NetworkReceiveEvent += (_, _, method) => receivedMethod = method;
+            ManagerStack.ClientListener(1).PeerConnectedEvent += peer => peer.Send(new byte[1], DeliveryMethod.Sequenced);
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            var cancellationToken = TestContext.CurrentContext.CancellationToken;
+            while (receivedMethod == null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Thread.Sleep(15);
+                server.PollEvents();
+                client.PollEvents();
+            }
+
+            Assert.That(receivedMethod, Is.EqualTo(DeliveryMethod.Sequenced));
+        }
+
+        [Test, CancelAfter(TestTimeout)]
+        public void ConnectAfterRestartWithPendingRequest()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            //request is received, but server is restarted before PollEvents
+            Thread.Sleep(200);
+            server.Stop();
+            Assert.That(server.Start(DefaultPort), Is.True);
+
+            for (int i = 0; i < 100 && client.ConnectedPeersCount != 1; i++)
+            {
+                Thread.Sleep(15);
+                server.PollEvents();
+            }
+
+            Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [CancelAfter(TestTimeout)]
+        public void TooBigDisconnectDataIsDropped(bool rejectForce)
+        {
+            var serverListener = new EventBasedLiteNetListener();
+            var clientListener = new EventBasedLiteNetListener();
+            var server = new LiteNetManager(serverListener);
+            var client = new LiteNetManager(clientListener);
+            int receivedBytes = -1;
+            var tooBigData = new byte[NetConstants.InitialMtu];
+            serverListener.ConnectionRequestEvent += request =>
+            {
+                if (rejectForce)
+                    request.RejectForce(tooBigData);
+                else
+                    request.Accept();
+            };
+            serverListener.PeerConnectedEvent += peer => peer.Disconnect(tooBigData);
+            clientListener.PeerDisconnectedEvent += (_, info) => receivedBytes = info.AdditionalData.AvailableBytes;
+            var logger = NetDebug.Logger;
+            NetDebug.Logger = null; //error about too big data is expected
+            try
+            {
+                Assert.That(server.Start(0), Is.True);
+                Assert.That(client.Start(), Is.True);
+                client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                while (receivedBytes == -1)
+                {
+                    Thread.Sleep(15);
+                    server.PollEvents();
+                    client.PollEvents();
+                }
+
+                Assert.That(receivedBytes, Is.Zero);
+            }
+            finally
+            {
+                client.Stop();
+                server.Stop();
+                NetDebug.Logger = logger;
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void P2PConnectWithSpan()
         {
             var client1 = ManagerStack.Client(1);

@@ -29,11 +29,14 @@ namespace LiteNetLib
                 long packetHoldTime = currentTime - _lastPacketSendTime;
                 if (packetHoldTime >= Peer.ResendDelay * TimeSpan.TicksPerMillisecond)
                 {
-                    var packet = _lastPacket;
-                    if (packet != null)
+                    //ack can recycle the packet from the receive thread
+                    lock (OutgoingQueue)
                     {
-                        _lastPacketSendTime = currentTime;
-                        Peer.SendUserData(packet);
+                        if (_lastPacket != null)
+                        {
+                            _lastPacketSendTime = currentTime;
+                            Peer.SendUserData(_lastPacket);
+                        }
                     }
                 }
             }
@@ -52,6 +55,8 @@ namespace LiteNetLib
                         if (_reliable && OutgoingQueue.Count == 0)
                         {
                             _lastPacketSendTime = DateTime.UtcNow.Ticks;
+                            if (_lastPacket != null)
+                                Peer.NetManager.PoolRecycle(_lastPacket);
                             _lastPacket = packet;
                         }
                         else
@@ -78,8 +83,17 @@ namespace LiteNetLib
                 return false;
             if (packet.Property == PacketProperty.Ack)
             {
-                if (_reliable && _lastPacket != null && packet.Sequence == _lastPacket.Sequence)
-                    _lastPacket = null;
+                if (_reliable)
+                {
+                    lock (OutgoingQueue)
+                    {
+                        if (_lastPacket != null && packet.Sequence == _lastPacket.Sequence)
+                        {
+                            Peer.NetManager.PoolRecycle(_lastPacket);
+                            _lastPacket = null;
+                        }
+                    }
+                }
                 return false;
             }
             int relative = NetUtils.RelativeSequenceNumber(packet.Sequence, _remoteSequence);
