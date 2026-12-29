@@ -640,9 +640,15 @@ namespace LiteNetLib
                     shutdownPacket.ConnectionNumber = request.InternalPacket.ConnectionNumber;
                     FastBitConverter.GetBytes(shutdownPacket.RawData, 1, request.InternalPacket.ConnectionTime);
                     if (shutdownPacket.Size >= NetConstants.PossibleMtu[0])
+                    {
+                        //Drop additional data
+                        shutdownPacket.Size = NetPacket.GetHeaderSize(PacketProperty.Disconnect);
                         NetDebug.WriteError("[Peer] Disconnect additional data size more than MTU!");
+                    }
                     else
+                    {
                         rejectData.CopyTo(shutdownPacket.RawData.AsSpan(9));
+                    }
                     SendRawAndRecycle(shutdownPacket, request.RemoteEndPoint);
                 }
                 lock (_requestsDict)

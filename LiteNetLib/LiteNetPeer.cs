@@ -768,6 +768,7 @@ namespace LiteNetLib
                 if (_shutdownPacket.Size >= _mtu)
                 {
                     //Drop additional data
+                    _shutdownPacket.Size = NetPacket.GetHeaderSize(PacketProperty.Disconnect);
                     NetDebug.WriteError("[Peer] Disconnect additional data size more than MTU - 8!");
                 }
                 else if (!data.IsEmpty)

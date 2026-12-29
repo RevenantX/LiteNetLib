@@ -389,6 +389,50 @@ namespace LiteNetLib.Tests
             Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        [CancelAfter(TestTimeout)]
+        public void TooBigDisconnectDataIsDropped(bool rejectForce)
+        {
+            var serverListener = new EventBasedLiteNetListener();
+            var clientListener = new EventBasedLiteNetListener();
+            var server = new LiteNetManager(serverListener);
+            var client = new LiteNetManager(clientListener);
+            int receivedBytes = -1;
+            var tooBigData = new byte[NetConstants.InitialMtu];
+            serverListener.ConnectionRequestEvent += request =>
+            {
+                if (rejectForce)
+                    request.RejectForce(tooBigData);
+                else
+                    request.Accept();
+            };
+            serverListener.PeerConnectedEvent += peer => peer.Disconnect(tooBigData);
+            clientListener.PeerDisconnectedEvent += (_, info) => receivedBytes = info.AdditionalData.AvailableBytes;
+            var logger = NetDebug.Logger;
+            NetDebug.Logger = null; //error about too big data is expected
+            try
+            {
+                Assert.That(server.Start(0), Is.True);
+                Assert.That(client.Start(), Is.True);
+                client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                while (receivedBytes == -1)
+                {
+                    Thread.Sleep(15);
+                    server.PollEvents();
+                    client.PollEvents();
+                }
+
+                Assert.That(receivedBytes, Is.Zero);
+            }
+            finally
+            {
+                client.Stop();
+                server.Stop();
+                NetDebug.Logger = logger;
+            }
+        }
+
         [Test, CancelAfter(TestTimeout)]
         public void P2PConnectWithSpan()
         {
