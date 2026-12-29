@@ -349,6 +349,26 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void SequencedIsReceivedAsSequenced()
+        {
+            var server = ManagerStack.Server(1);
+            var client = ManagerStack.Client(1);
+            DeliveryMethod? receivedMethod = null;
+            ManagerStack.ServerListener(1).NetworkReceiveEvent += (_, _, method) => receivedMethod = method;
+            ManagerStack.ClientListener(1).PeerConnectedEvent += peer => peer.Send(new byte[1], DeliveryMethod.Sequenced);
+            client.Connect("127.0.0.1", DefaultPort, DefaultAppKey);
+
+            while (receivedMethod == null)
+            {
+                Thread.Sleep(15);
+                server.PollEvents();
+                client.PollEvents();
+            }
+
+            Assert.That(receivedMethod, Is.EqualTo(DeliveryMethod.Sequenced));
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void P2PConnectWithSpan()
         {
             var client1 = ManagerStack.Client(1);
