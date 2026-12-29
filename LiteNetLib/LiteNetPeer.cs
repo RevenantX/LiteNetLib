@@ -394,17 +394,21 @@ namespace LiteNetLib
             {
                 case DeliveryMethod.ReliableOrdered:
                 case DeliveryMethod.ReliableSequenced:
-                    return _reliableChannel ??= new ReliableChannel(this, true, (int)DeliveryMethod.ReliableOrdered);
+                    return _reliableChannel ?? AddChannel(ref _reliableChannel, new ReliableChannel(this, true, (int)DeliveryMethod.ReliableOrdered));
 
                 case DeliveryMethod.ReliableUnordered:
-                    return _reliableUnorderedChannel ??= new ReliableChannel(this, false, channelNumber);
+                    return _reliableUnorderedChannel ?? AddChannel(ref _reliableUnorderedChannel, new ReliableChannel(this, false, channelNumber));
 
                 case DeliveryMethod.Sequenced:
-                    return _sequencedChannel ??= new SequencedChannel(this, true, channelNumber);
+                    return _sequencedChannel ?? AddChannel(ref _sequencedChannel, new SequencedChannel(this, true, channelNumber));
 
                 default:
                     throw new Exception("Invalid channel type");
             }
+
+            //can be called from user and receive threads at once, everyone must get the same channel
+            static T AddChannel<T>(ref T channel, T newChannel) where T : BaseChannel =>
+                Interlocked.CompareExchange(ref channel, newChannel, null) ?? newChannel;
         }
 
         //"Connect to" constructor

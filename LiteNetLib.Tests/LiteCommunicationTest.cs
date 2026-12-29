@@ -145,6 +145,147 @@ namespace LiteNetLib.Tests
             Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
         }
 
+        [Test, CancelAfter(10000)]
+        public void FirstMessagesSentFromSeveralThreadsAreDelivered()
+        {
+            const int clientCount = 200;
+            const int threadCount = 4;
+            int receivedCount = 0;
+            var listener = new EventBasedLiteNetListener();
+            listener.ConnectionRequestEvent += request => request.Accept();
+            listener.NetworkReceiveEvent += (_, _, _) => receivedCount++;
+            var server = new LiteNetManager(listener);
+            var clients = new LiteNetManager[clientCount];
+            var peers = new LiteNetPeer[clientCount];
+
+            void UpdateUntil(Func<bool> condition)
+            {
+                for (int i = 0; i < 100 && !condition(); i++)
+                {
+                    foreach (var client in clients)
+                    {
+                        client.PollEvents();
+                        client.ManualUpdate(15);
+                    }
+                    server.PollEvents();
+                    server.ManualUpdate(15);
+                    Thread.Sleep(5);
+                }
+            }
+
+            try
+            {
+                Assert.That(server.StartInManualMode(0), Is.True);
+                for (int i = 0; i < clientCount; i++)
+                {
+                    clients[i] = new LiteNetManager(new EventBasedLiteNetListener());
+                    Assert.That(clients[i].StartInManualMode(0), Is.True);
+                    peers[i] = clients[i].Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                }
+                UpdateUntil(() => Array.TrueForAll(peers, peer => peer.ConnectionState == ConnectionState.Connected));
+
+                Assert.That(server.ConnectedPeersCount, Is.EqualTo(clientCount));
+
+                //all threads send first message of every peer at once
+                var readyThreads = new int[clientCount];
+                var threads = new Thread[threadCount];
+                for (int i = 0; i < threadCount; i++)
+                {
+                    threads[i] = new Thread(() =>
+                    {
+                        for (int p = 0; p < clientCount; p++)
+                        {
+                            Interlocked.Increment(ref readyThreads[p]);
+                            while (Volatile.Read(ref readyThreads[p]) != threadCount)
+                                Thread.Yield();
+                            peers[p].Send(new byte[] { 1 }, DeliveryMethod.ReliableOrdered);
+                        }
+                    });
+                    threads[i].Start();
+                }
+                foreach (var thread in threads)
+                    thread.Join();
+                UpdateUntil(() => receivedCount == clientCount * threadCount);
+
+                Assert.That(receivedCount, Is.EqualTo(clientCount * threadCount));
+            }
+            finally
+            {
+                foreach (var client in clients)
+                    client?.Stop();
+                server.Stop();
+            }
+        }
+
+        private sealed class LogicThreadSendLayer : PacketLayerBase
+        {
+            public Action OnSend;
+
+            public LogicThreadSendLayer() : base(0) { }
+
+            public override void ProcessInboundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int length) { }
+
+            public override void ProcessOutBoundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int offset, ref int length)
+            {
+                if (Thread.CurrentThread.Name == "LogicThread")
+                    OnSend?.Invoke();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
+        public void ReconnectWhileOldPeerIsRemoved()
+        {
+            var listener = new EventBasedLiteNetListener();
+            listener.ConnectionRequestEvent += request => request.Accept();
+            var server = new LiteNetManager(listener);
+            var otherServer = new LiteNetManager(listener);
+            var layer = new LogicThreadSendLayer();
+            var client = new LiteNetManager(new EventBasedLiteNetListener(), layer) { PingInterval = 1, DisconnectTimeout = 500 };
+            try
+            {
+                Assert.That(server.Start(0), Is.True);
+                Assert.That(otherServer.Start(0), Is.True);
+                Assert.That(client.Start(), Is.True);
+
+                void PollUntil(Func<bool> condition)
+                {
+                    for (int i = 0; i < 100 && !condition(); i++)
+                    {
+                        server.PollEvents();
+                        otherServer.PollEvents();
+                        client.PollEvents();
+                        Thread.Sleep(15);
+                    }
+                }
+
+                //peers are updated from last to first, so ping to other server is sent after the check of the old peer
+                client.Connect("127.0.0.1", otherServer.LocalPort, DefaultAppKey);
+                var oldPeer = client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                PollUntil(() => client.ConnectedPeersCount == 2);
+                client.DisconnectPeerForce(oldPeer);
+
+                LiteNetPeer newPeer = null;
+                int sendsAfterTimeout = 0;
+                layer.OnSend = () =>
+                {
+                    //first send is in the update where the timeout passed, second in the one that removes the old peer
+                    if (oldPeer.TimeSinceLastPacket > client.DisconnectTimeout && ++sendsAfterTimeout == 2)
+                        newPeer = client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                };
+                PollUntil(() => newPeer != null && newPeer.ConnectionState == ConnectionState.Connected);
+
+                Assert.That(newPeer, Is.Not.Null);
+                Assert.That(client.GetPeerById(newPeer.Id), Is.SameAs(newPeer));
+                Assert.That(newPeer.ConnectionState, Is.EqualTo(ConnectionState.Connected));
+            }
+            finally
+            {
+                client.Stop();
+                otherServer.Stop();
+                server.Stop();
+            }
+        }
+
         [Test, CancelAfter(TestTimeout)]
         public void ConnectionByIpV4()
         {
