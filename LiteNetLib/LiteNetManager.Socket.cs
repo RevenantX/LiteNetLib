@@ -447,7 +447,7 @@ namespace LiteNetLib
             }
             if (ep.AddressFamily == AddressFamily.InterNetwork)
             {
-                socket.Ttl = NetConstants.SocketTTL;
+                Ttl = NetConstants.SocketTTL;
 
                 try { socket.EnableBroadcast = true; }
                 catch (SocketException e)
