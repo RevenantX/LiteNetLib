@@ -349,7 +349,11 @@ namespace LiteNetLib
             UseNativeSockets = UseNativeSockets && NativeSocket.IsSupported;
             _udpSocketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             if (!BindSocket(_udpSocketv4, new IPEndPoint(addressIPv4, port)))
+            {
+                _udpSocketv4.Close();
+                _udpSocketv4 = null;
                 return false;
+            }
 
             LocalPort = ((IPEndPoint)_udpSocketv4.LocalEndPoint).Port;
 
@@ -376,6 +380,7 @@ namespace LiteNetLib
                 }
                 else
                 {
+                    _udpSocketv6.Close();
                     _udpSocketv6 = null;
                 }
             }
