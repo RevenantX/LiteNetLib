@@ -145,6 +145,78 @@ namespace LiteNetLib.Tests
             Assert.That(client.ConnectedPeersCount, Is.EqualTo(1));
         }
 
+        [Test, CancelAfter(10000)]
+        public void FirstMessagesSentFromSeveralThreadsAreDelivered()
+        {
+            const int clientCount = 200;
+            const int threadCount = 4;
+            int receivedCount = 0;
+            var listener = new EventBasedLiteNetListener();
+            listener.ConnectionRequestEvent += request => request.Accept();
+            listener.NetworkReceiveEvent += (_, _, _) => receivedCount++;
+            var server = new LiteNetManager(listener);
+            var clients = new LiteNetManager[clientCount];
+            var peers = new LiteNetPeer[clientCount];
+
+            void UpdateUntil(Func<bool> condition)
+            {
+                for (int i = 0; i < 100 && !condition(); i++)
+                {
+                    foreach (var client in clients)
+                    {
+                        client.PollEvents();
+                        client.ManualUpdate(15);
+                    }
+                    server.PollEvents();
+                    server.ManualUpdate(15);
+                    Thread.Sleep(5);
+                }
+            }
+
+            try
+            {
+                Assert.That(server.StartInManualMode(0), Is.True);
+                for (int i = 0; i < clientCount; i++)
+                {
+                    clients[i] = new LiteNetManager(new EventBasedLiteNetListener());
+                    Assert.That(clients[i].StartInManualMode(0), Is.True);
+                    peers[i] = clients[i].Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                }
+                UpdateUntil(() => Array.TrueForAll(peers, peer => peer.ConnectionState == ConnectionState.Connected));
+
+                Assert.That(server.ConnectedPeersCount, Is.EqualTo(clientCount));
+
+                //all threads send first message of every peer at once
+                var readyThreads = new int[clientCount];
+                var threads = new Thread[threadCount];
+                for (int i = 0; i < threadCount; i++)
+                {
+                    threads[i] = new Thread(() =>
+                    {
+                        for (int p = 0; p < clientCount; p++)
+                        {
+                            Interlocked.Increment(ref readyThreads[p]);
+                            while (Volatile.Read(ref readyThreads[p]) != threadCount)
+                                Thread.Yield();
+                            peers[p].Send(new byte[] { 1 }, DeliveryMethod.ReliableOrdered);
+                        }
+                    });
+                    threads[i].Start();
+                }
+                foreach (var thread in threads)
+                    thread.Join();
+                UpdateUntil(() => receivedCount == clientCount * threadCount);
+
+                Assert.That(receivedCount, Is.EqualTo(clientCount * threadCount));
+            }
+            finally
+            {
+                foreach (var client in clients)
+                    client?.Stop();
+                server.Stop();
+            }
+        }
+
         [Test, CancelAfter(TestTimeout)]
         public void ConnectionByIpV4()
         {
