@@ -184,7 +184,8 @@ namespace LiteNetLib
                 {
                     ushort size = BitConverter.ToUInt16(packet.RawData, pos);
                     pos += MergeHeaderSize;
-                    if (size == 0 || pos + size > packet.Size)
+                    //size can be 0, empty messages are allowed
+                    if (pos + size > packet.Size)
                     {
                         NetDebug.Write("[RR]Merged packet corrupted");
                         break;

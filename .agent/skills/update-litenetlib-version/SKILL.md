@@ -28,9 +28,13 @@ Use this workflow when asked to update or release a LiteNetLib version. The user
 3. Verify that `upm` contains the source release commit, that the project and Unity package versions match the intended values, and that the JSON remains valid.
 4. Commit the UPM package version update on `upm`, separately from the source release commit, using a descriptive message such as `package.json update version to {version}`.
 
+## Return to master
+
+Ensure the worktree is clean and switch back to `master`. If switching would affect unrelated changes, stop and ask the user instead of stashing or discarding them.
+
 ## Build the NuGet package
 
-As the final step, build the merged project in Release mode and pack it using the same commands as the repository's NuGet workflow:
+As the final step, build the project on `master` in Release mode and pack it using the same commands as the repository's NuGet workflow:
 
 ```sh
 dotnet build LiteNetLib/LiteNetLib.csproj --configuration Release

@@ -99,7 +99,8 @@ namespace LiteNetLib
                 int hashCode = item.GetHashCode() & Lower31BitMask;
                 for (int i = _buckets[hashCode % _buckets.Length] - 1; i >= 0; i = _slots[i].Next)
                 {
-                    if (_slots[i].HashCode == hashCode && _slots[i].Value.Equals(item))
+                    //only this peer, not another one with the same address
+                    if (_slots[i].HashCode == hashCode && ReferenceEquals(_slots[i].Value, item))
                         return true;
                 }
             }
@@ -189,7 +190,8 @@ namespace LiteNetLib
             int last = -1;
             for (int i = _buckets[bucket] - 1; i >= 0; last = i, i = _slots[i].Next)
             {
-                if (_slots[i].HashCode == hashCode && _slots[i].Value.Equals(peer))
+                //only this peer, there can already be a new one with the same address
+                if (_slots[i].HashCode == hashCode && ReferenceEquals(_slots[i].Value, peer))
                 {
                     if (last < 0)
                         _buckets[bucket] = _slots[i].Next + 1;

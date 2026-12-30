@@ -66,13 +66,15 @@ namespace LiteNetLib
             }
         }
 
+        internal PacketProperty GetPropertyAt(int offset) => (PacketProperty)(RawData[offset] & 0x1F);
+
         /// <summary>
         /// Gets or sets the packet property (type).
         /// Stored in the first 5 bits of the first byte (0x1F mask).
         /// </summary>
         public PacketProperty Property
         {
-            get => (PacketProperty)(RawData[0] & 0x1F);
+            get => GetPropertyAt(0);
             set => RawData[0] = (byte)((RawData[0] & 0xE0) | (byte)value);
         }
 

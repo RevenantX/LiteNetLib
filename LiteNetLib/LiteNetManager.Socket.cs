@@ -52,10 +52,15 @@ namespace LiteNetLib
             }
             internal set
             {
-#if !UNITY_SWITCH
-                _udpSocketv4.Ttl = value;
-#endif
+                SetTTLForSocket(_udpSocketv4, value);
             }
+        }
+
+        private static void SetTTLForSocket(Socket socket, short value)
+        {
+#if !UNITY_SWITCH
+                socket.Ttl = value;
+#endif
         }
 
         static LiteNetManager()
@@ -77,10 +82,11 @@ namespace LiteNetLib
                 case SocketError.NotConnected:
                     NotConnected = true;
                     return true;
-                case SocketError.Interrupted:
                 case SocketError.NotSocket:
                 case SocketError.OperationAborted:
                     return true;
+                //a signal interrupted a blocking native call (EINTR), the socket is still usable
+                case SocketError.Interrupted:
                 case SocketError.ConnectionReset:
                 case SocketError.MessageSize:
                 case SocketError.TimedOut:
@@ -343,12 +349,22 @@ namespace LiteNetLib
             if (IsRunning && NotConnected == false)
                 return false;
 
+            UseNativeSockets = UseNativeSockets && NativeSocket.IsSupported;
+            var socketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            if (!BindSocket(socketv4, new IPEndPoint(addressIPv4, port)))
+            {
+                socketv4.Close();
+                return false;
+            }
+
+            var oldSocketv4 = _udpSocketv4;
+            var oldSocketv6 = _udpSocketv6;
+            _udpSocketv4 = socketv4;
+            _udpSocketv6 = null;
+            oldSocketv4?.Close();
+            oldSocketv6?.Close();
             NotConnected = false;
             _manualMode = manualMode;
-            UseNativeSockets = UseNativeSockets && NativeSocket.IsSupported;
-            _udpSocketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            if (!BindSocket(_udpSocketv4, new IPEndPoint(addressIPv4, port)))
-                return false;
 
             LocalPort = ((IPEndPoint)_udpSocketv4.LocalEndPoint).Port;
 
@@ -375,6 +391,7 @@ namespace LiteNetLib
                 }
                 else
                 {
+                    _udpSocketv6.Close();
                     _udpSocketv6 = null;
                 }
             }
@@ -435,7 +452,7 @@ namespace LiteNetLib
             }
             if (ep.AddressFamily == AddressFamily.InterNetwork)
             {
-                Ttl = NetConstants.SocketTTL;
+                SetTTLForSocket(socket, NetConstants.SocketTTL);
 
                 try { socket.EnableBroadcast = true; }
                 catch (SocketException e)

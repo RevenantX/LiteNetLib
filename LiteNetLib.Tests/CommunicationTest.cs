@@ -702,6 +702,37 @@ namespace LiteNetLib.Tests
         }
 
         [Test, CancelAfter(TestTimeout)]
+        public void NtpRequestIsResentOncePerSecond()
+        {
+            using var ntpServer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            var client = new NetManager(new EventBasedNetListener());
+            Assert.That(client.StartInManualMode(0), Is.True);
+            try
+            {
+                client.CreateNtpRequest((IPEndPoint)ntpServer.Client.LocalEndPoint);
+
+                //1.5 seconds without a response: the first request and one resend
+                for (int i = 0; i < 100; i++)
+                    client.ManualUpdate(15);
+                Thread.Sleep(100);
+
+                int requests = 0;
+                IPEndPoint sender = null;
+                while (ntpServer.Available > 0)
+                {
+                    ntpServer.Receive(ref sender);
+                    requests++;
+                }
+
+                Assert.That(requests, Is.EqualTo(2));
+            }
+            finally
+            {
+                client.Stop();
+            }
+        }
+
+        [Test, CancelAfter(TestTimeout)]
         public void ManualMode_NativeSocketsFindPeerBySocketAddress()
         {
             const int packetCount = 100;
@@ -893,6 +924,57 @@ namespace LiteNetLib.Tests
             }
             finally
             {
+                server.Stop();
+            }
+        }
+
+        [Test, CancelAfter(20000)]
+        public void MessageSentWhileChannelLeavesSendQueueIsDelivered()
+        {
+            const int messageCount = 20000;
+            int receivedCount = 0;
+            var listener = new EventBasedNetListener();
+            listener.ConnectionRequestEvent += request => request.Accept();
+            listener.NetworkReceiveEvent += (_, _, _, _) => Interlocked.Increment(ref receivedCount);
+            var server = new NetManager(listener);
+            var client = new NetManager(new EventBasedNetListener());
+            try
+            {
+                Assert.That(server.StartInManualMode(0), Is.True);
+                Assert.That(client.StartInManualMode(0), Is.True);
+                var peer = client.Connect("127.0.0.1", server.LocalPort, DefaultAppKey);
+                bool stop = false;
+                var updateThread = new Thread(() =>
+                {
+                    while (!Volatile.Read(ref stop))
+                    {
+                        client.PollEvents();
+                        client.ManualUpdate(0.01f);
+                        server.PollEvents();
+                        server.ManualUpdate(0.01f);
+                    }
+                });
+                updateThread.Start();
+
+                SpinWait.SpinUntil(() => peer.ConnectionState == ConnectionState.Connected, 2000);
+                //second message of a pair is sent while the first one is processed by the update
+                var random = new Random(1);
+                bool allReceived = true;
+                for (int i = 1; i <= messageCount && allReceived; i += 2)
+                {
+                    peer.Send(new byte[1], DeliveryMethod.Sequenced);
+                    Thread.SpinWait(random.Next(100));
+                    peer.Send(new byte[1], DeliveryMethod.Sequenced);
+                    allReceived = SpinWait.SpinUntil(() => Volatile.Read(ref receivedCount) > i, 1000);
+                }
+                Volatile.Write(ref stop, true);
+                updateThread.Join();
+
+                Assert.That(receivedCount, Is.EqualTo(messageCount));
+            }
+            finally
+            {
+                client.Stop();
                 server.Stop();
             }
         }

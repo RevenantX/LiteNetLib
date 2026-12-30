@@ -394,17 +394,21 @@ namespace LiteNetLib
             {
                 case DeliveryMethod.ReliableOrdered:
                 case DeliveryMethod.ReliableSequenced:
-                    return _reliableChannel ??= new ReliableChannel(this, true, (int)DeliveryMethod.ReliableOrdered);
+                    return _reliableChannel ?? AddChannel(ref _reliableChannel, new ReliableChannel(this, true, (int)DeliveryMethod.ReliableOrdered));
 
                 case DeliveryMethod.ReliableUnordered:
-                    return _reliableUnorderedChannel ??= new ReliableChannel(this, false, channelNumber);
+                    return _reliableUnorderedChannel ?? AddChannel(ref _reliableUnorderedChannel, new ReliableChannel(this, false, channelNumber));
 
                 case DeliveryMethod.Sequenced:
-                    return _sequencedChannel ??= new SequencedChannel(this, true, channelNumber);
+                    return _sequencedChannel ?? AddChannel(ref _sequencedChannel, new SequencedChannel(this, false, channelNumber));
 
                 default:
                     throw new Exception("Invalid channel type");
             }
+
+            //can be called from user and receive threads at once, everyone must get the same channel
+            static T AddChannel<T>(ref T channel, T newChannel) where T : BaseChannel =>
+                Interlocked.CompareExchange(ref channel, newChannel, null) ?? newChannel;
         }
 
         //"Connect to" constructor
@@ -764,6 +768,7 @@ namespace LiteNetLib
                 if (_shutdownPacket.Size >= _mtu)
                 {
                     //Drop additional data
+                    _shutdownPacket.Size = NetPacket.GetHeaderSize(PacketProperty.Disconnect);
                     NetDebug.WriteError("[Peer] Disconnect additional data size more than MTU - 8!");
                 }
                 else if (!data.IsEmpty)
@@ -1089,14 +1094,15 @@ namespace LiteNetLib
             {
                 case PacketProperty.Merged:
                     int pos = NetConstants.HeaderSize;
-                    while (pos < packet.Size)
+                    while (packet.Size - pos >= sizeof(ushort))
                     {
                         ushort size = BitConverter.ToUInt16(packet.RawData, pos);
-                        if (size == 0)
+                        pos += sizeof(ushort);
+                        if (size == 0 || size > packet.Size - pos)
                             break;
 
-                        pos += 2;
-                        if (packet.Size - pos < size)
+                        // SendMerged produces a flat batch. Reject nesting before renting a buffer.
+                        if (packet.GetPropertyAt(pos) == PacketProperty.Merged)
                             break;
 
                         NetPacket mergedPacket = NetManager.PoolGetPacket(size);
@@ -1104,7 +1110,10 @@ namespace LiteNetLib
                         mergedPacket.Size = size;
 
                         if (!mergedPacket.Verify())
+                        {
+                            NetManager.PoolRecycle(mergedPacket);
                             break;
+                        }
 
                         pos += size;
                         ProcessPacket(mergedPacket);
