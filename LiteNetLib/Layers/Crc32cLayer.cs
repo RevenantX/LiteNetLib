@@ -34,7 +34,7 @@ namespace LiteNetLib.Layers
 
         public override void ProcessOutBoundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int offset, ref int length)
         {
-            FastBitConverter.GetBytes(data, length, CRC32C.Compute(data, offset, length));
+            FastBitConverter.GetBytes(data, offset + length, CRC32C.Compute(data, offset, length));
             length += CRC32C.ChecksumSize;
         }
     }
