@@ -72,6 +72,35 @@ namespace LiteNetLib.Tests
             _crc32Layer.ProcessInboundPacket(ref _dummyEndpoint, ref package, ref length);
         }
 
+        [Test]
+        public void ProcessOutBoundPacketRespectsNonZeroOffset()
+        {
+            byte[] message = GetTestMessageBytes();
+            const int initialOffset = 6;
+            byte[] package = new byte[initialOffset + message.Length + CRC32C.ChecksumSize];
+            for (int i = 0; i < initialOffset; i++)
+                package[i] = 0xAA;
+
+            Buffer.BlockCopy(message, 0, package, initialOffset, message.Length);
+
+            int offset = initialOffset;
+            int length = message.Length;
+            _crc32Layer.ProcessOutBoundPacket(ref _dummyEndpoint, ref package, ref offset, ref length);
+
+            Assert.That(offset, Is.EqualTo(initialOffset));
+            Assert.That(length, Is.EqualTo(message.Length + CRC32C.ChecksumSize));
+            for (int i = 0; i < initialOffset; i++)
+                Assert.That(package[i], Is.EqualTo(0xAA));
+
+            byte[] received = new byte[length];
+            Buffer.BlockCopy(package, offset, received, 0, length);
+            int receivedLength = length;
+            _crc32Layer.ProcessInboundPacket(ref _dummyEndpoint, ref received, ref receivedLength);
+
+            Assert.That(receivedLength, Is.EqualTo(message.Length));
+            Assert.That(received.AsSpan(0, receivedLength).ToArray(), Is.EqualTo(message));
+        }
+
         private static byte[] GetTestPacketWithCrc()
         {
             byte[] testMsg = GetTestMessageBytes();
